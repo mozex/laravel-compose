@@ -64,6 +64,7 @@ foreach ($status->containers as $container) {
     $container->state;     // running, exited, ...
     $container->health;    // healthy, unhealthy, starting, or null without a healthcheck
     $container->ports;     // ['127.0.0.1:8989->8080/tcp']
+    $container->createdAt; // Unix timestamp, or null when compose doesn't print one
 }
 
 $stack->logs(tail: 20);
