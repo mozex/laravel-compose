@@ -2,6 +2,18 @@
 
 All notable changes to `laravel-compose` will be documented in this file.
 
+## 1.3.0 - 2026-12-16
+
+### What's Changed
+
+* The stack health check no longer fails while a new release waits for `compose:redeploy`. A release unpacked into a fresh directory has no stack env file until the redeploy writes it, and a `${VAR}` without a default in a bind mount made `docker compose ps` reject the compose file, so a running stack read as not running. Until the file exists, compose now gets the values the redeploy is about to write.
+* A healthcheck still `starting` no longer warns on a container created in the last five minutes, which is what every redeploy leaves behind. An older container still warns, so a crash loop (Docker resets health to `starting` on each restart) doesn't pass. Change the window with `StacksCheck::new()->startingGraceSeconds(600)`.
+* `ContainerStatus` has a `createdAt` property: the container's creation time as a Unix timestamp, or null when compose doesn't print one.
+
+If you extend `Docker` and override the protected `shadowedKeys()`, override `stackEnvironment()` instead.
+
+**Full Changelog**: https://github.com/mozex/laravel-compose/compare/1.2.0...1.3.0
+
 ## 1.2.0 - 2026-11-16
 
 ### What's Changed
