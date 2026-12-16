@@ -82,3 +82,16 @@ it('describes published ports and tolerates missing fields', function (): void {
         ->and($bare->containers[0]->service)->toBe('')
         ->and($bare->containers[0]->exitCode)->toBe(0);
 });
+
+it('reads when each container was created, in either form compose prints', function (): void {
+    $current = StackStatus::fromJson('s', '{"Name":"a","CreatedAt":"2026-12-16 14:17:01 +0300 +03"}');
+    $utc = StackStatus::fromJson('s', '{"Name":"b","CreatedAt":"2026-12-16 11:17:01 +0000 UTC"}');
+    $array = StackStatus::fromJson('s', '[{"Name":"c","Created":1797419821}]');
+    $unknown = StackStatus::fromJson('s', '{"Name":"d","CreatedAt":"yesterday"}');
+
+    expect($current->containers[0]->createdAt)->toBe(1797419821)
+        ->and($utc->containers[0]->createdAt)->toBe(1797419821)
+        ->and($array->containers[0]->createdAt)->toBe(1797419821)
+        ->and($unknown->containers[0]->createdAt)->toBeNull()
+        ->and(StackStatus::fromJson('s', '{"Name":"e"}')->containers[0]->createdAt)->toBeNull();
+});

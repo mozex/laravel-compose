@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Mozex\Compose\Support;
 
+use DateTimeImmutable;
+
 class ContainerStatus
 {
     /**
@@ -18,6 +20,7 @@ class ContainerStatus
         public readonly int $exitCode,
         public readonly array $ports = [],
         public readonly bool $oneOff = false,
+        public readonly ?int $createdAt = null,
     ) {}
 
     /**
@@ -56,7 +59,32 @@ class ContainerStatus
             exitCode: (int) ($row['ExitCode'] ?? 0),
             ports: array_values(array_unique($ports)),
             oneOff: self::isOneOff($row['Labels'] ?? null),
+            createdAt: self::createdAt($row),
         );
+    }
+
+    /**
+     * When the container was created, as a Unix timestamp. Current releases
+     * print `CreatedAt` as Go's `2006-01-02 15:04:05 -0700 MST`; the array
+     * form of older ones carries `Created` as a timestamp, or nothing.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    protected static function createdAt(array $row): ?int
+    {
+        if (is_int($row['Created'] ?? null)) {
+            return $row['Created'] > 0 ? $row['Created'] : null;
+        }
+
+        $created = $row['CreatedAt'] ?? null;
+
+        if (! is_string($created) || preg_match('/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ([+-]\d{4})/', $created, $matches) !== 1) {
+            return null;
+        }
+
+        $date = DateTimeImmutable::createFromFormat('Y-m-d H:i:s O', $matches[1].' '.$matches[2]);
+
+        return $date === false ? null : $date->getTimestamp();
     }
 
     /**

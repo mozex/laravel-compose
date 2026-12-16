@@ -145,7 +145,7 @@ class Docker
      */
     public function compose(Stack $stack, array $arguments, int $timeout = 60, ?Closure $output = null): ProcessResult
     {
-        return $this->run($this->composeArguments($stack, $arguments), $stack, $stack->directory(), $timeout, $output, $this->shadowedKeys($stack));
+        return $this->run($this->composeArguments($stack, $arguments), $stack, $stack->directory(), $timeout, $output, $this->stackEnvironment($stack));
     }
 
     /**
@@ -156,19 +156,32 @@ class Docker
      * writes, for the compose process only, makes the file the value compose
      * sees.
      *
-     * A stack whose environment() throws gets no unsets rather than an
+     * Until the file exists, the values go to compose directly instead. A
+     * release unpacked into a fresh directory goes live before the redeploy
+     * writes its env file, and a `${VAR}` without a default in a bind mount
+     * fails to parse when it is blank, so `status` in that window would read
+     * a running stack as never created. The values are the ones the redeploy
+     * is about to write.
+     *
+     * A stack whose environment() throws gets neither, rather than an
      * exception out of `status` or `down`: the redeploy and the doctor report
      * that failure themselves, and a bad stack must not hide the others.
      *
-     * @return array<string, false>
+     * @return array<string, string|false>
      */
-    protected function shadowedKeys(Stack $stack): array
+    protected function stackEnvironment(Stack $stack): array
     {
         try {
-            return array_fill_keys(array_keys($this->envFile->valuesFor($stack)), false);
+            $values = $this->envFile->valuesFor($stack);
         } catch (Throwable) {
             return [];
         }
+
+        if (! is_file($this->envFile->pathFor($stack))) {
+            return $values;
+        }
+
+        return array_fill_keys(array_keys($values), false);
     }
 
     /**

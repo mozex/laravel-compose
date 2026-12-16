@@ -129,7 +129,7 @@ it('runs processes with the stack directory, timeout, and daemon environment', f
     Process::assertRan(fn (PendingProcess $process): bool => end($process->command) === 'ps'
         && $process->path === $directory
         && $process->timeout === 45
-        && $process->environment === ['FAKE_KEY' => false, 'DOCKER_HOST' => 'ssh://deploy@box']);
+        && $process->environment === ['FAKE_KEY' => 'value', 'DOCKER_HOST' => 'ssh://deploy@box']);
     Process::assertRan(fn (PendingProcess $process): bool => $process->command === ['docker', 'rm', '-f', 'x']
         && $process->path === null
         && $process->timeout === 5);
@@ -138,6 +138,7 @@ it('runs processes with the stack directory, timeout, and daemon environment', f
 it('unsets the keys the stack writes so the env file beats the shell, for compose calls only', function (): void {
     Process::fake();
     $stack = fakeStack(['environment' => ['MEILI_PORT' => 7700, 'MEILI_KEY' => 'k']]);
+    File::put($stack->directory().'/.env', "MEILI_PORT=7700\nMEILI_KEY=k\n");
 
     app(Docker::class)->compose($stack, ['ps']);
     app(Docker::class)->run(['rm', '-f', 'x'], $stack);
@@ -151,6 +152,37 @@ it('unsets the keys the stack writes so the env file beats the shell, for compos
     app(Docker::class)->compose($handWritten, ['ps']);
 
     Process::assertRan(fn (PendingProcess $process): bool => end($process->command) === 'ps' && $process->environment === ['HAND' => false]);
+});
+
+it('hands compose the values the redeploy will write while the env file does not exist yet', function (): void {
+    Process::fake();
+    $stack = fakeStack(['environment' => ['DATA_DIR' => '/srv/data', 'DEBUG' => false, 'EMPTY' => null]]);
+
+    app(Docker::class)->status($stack);
+
+    Process::assertRan(fn (PendingProcess $process): bool => in_array('ps', $process->command, true)
+        && $process->environment === ['DATA_DIR' => '/srv/data', 'DEBUG' => 'false', 'EMPTY' => '']);
+
+    // A stack with nothing to write and no file still gets nothing.
+    app(Docker::class)->status(fakeStack(['name' => 'bare', 'environment' => []]));
+
+    Process::assertRan(fn (PendingProcess $process): bool => in_array('bare', $process->command, true) && $process->environment === []);
+});
+
+it('lets compose parse a variable in a bind mount before the env file is written', function (): void {
+    if (! dockerComposeAvailable()) {
+        $this->markTestSkipped('docker compose is not available on this machine.');
+    }
+
+    $stack = fakeStack([
+        'name' => 'laravel-compose-fresh',
+        'environment' => ['DATA_DIR' => temporaryDirectory()],
+        'compose' => "name: laravel-compose-fresh\nservices:\n    app:\n        image: alpine:3\n        volumes:\n            - '\${DATA_DIR}:/data'\n",
+    ]);
+
+    $result = app(Docker::class)->compose($stack, ['config', '--quiet'], 60);
+
+    expect($result->successful())->toBeTrue($result->errorOutput());
 });
 
 it('still runs compose for a stack whose environment() throws', function (): void {

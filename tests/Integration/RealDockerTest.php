@@ -148,6 +148,7 @@ it('redeploys, reports status and logs, and tears down a real stack', function (
         ->and($status->isHealthy())->toBeTrue(json_encode($status))
         ->and($status->containers[0]->name)->toBe($this->name.'-app')
         ->and($status->containers[0]->service)->toBe('app')
+        ->and(abs(time() - (int) $status->containers[0]->createdAt))->toBeLessThan(600, json_encode($status))
         ->and($stack->logs())->toContain('hello from laravel-compose')
         ->and($stack->logs())->not->toContain('shadowed by the shell')
         ->and(trim($stack->exec('app', ['cat', '/etc/alpine-release'])->output()))->toMatch('/^3\./');

@@ -17,6 +17,8 @@ Compose reads the shell before the env file: a variable set in the environment o
 
 So every compose command runs with the keys the stack writes unset, for that process only. The file is the value compose sees, and `environment()` is the one place a container's setting comes from. A variable the stack doesn't write still comes from the shell, which is what the `${VAR:-default}` knobs and `compose:doctor`'s "set in this shell" warning are about.
 
+While a stack directory has no env file yet, compose gets those keys set to the values the redeploy will write instead. That happens on every deploy that unpacks the release into a fresh directory: the release goes live before `compose:redeploy` writes the file there. Compose refuses the whole file when a `${VAR}` without a default leaves a bind mount's host path blank, so without the values, `compose:status` and the health check would read a running stack as never created until the redeploy reached it.
+
 ## What can go in it
 
 Keys must match `[A-Za-z_][A-Za-z0-9_]*`. Values can be strings, integers, floats, booleans (`true`/`false`), null (written as empty), backed enums (their value), and `Stringable` objects. Anything else, an array for instance, throws a `ComposeException` naming the key and the stack.

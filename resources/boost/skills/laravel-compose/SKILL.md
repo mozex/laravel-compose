@@ -65,7 +65,7 @@ class MeilisearchStack extends Stack
 Rules that matter:
 
 - Every `${VAR}` the compose file consumes without a default must be a key of `environment()`. `${VAR:-x}` is fine without one, and so is `${COMPOSE_PROJECT_NAME}`, which compose fills from the project name. `compose:doctor` enforces it; for a class-less stack it reads the hand-written env file in the directory instead.
-- The env file always wins over the shell: every compose command runs with the keys the stack writes unset, so the app's own `.env` (which Laravel exports to child processes) can't shadow a stack value that shares its name.
+- The env file always wins over the shell: every compose command runs with the keys the stack writes unset, so the app's own `.env` (which Laravel exports to child processes) can't shadow a stack value that shares its name. Until the file exists (a fresh release directory before `compose:redeploy`), compose gets the values the redeploy will write instead.
 - Derive a port from the URL the app already dials rather than adding a second config key; the two can then never disagree.
 - Never edit the generated `.env` on a server. The next redeploy overwrites it.
 - Values may be scalars, null, backed enums, or `Stringable`; no arrays, no line breaks. Quoting is handled.
@@ -132,7 +132,7 @@ $stack->exec('meilisearch', ['ls', '/meili_data']);   // maintenance inside a co
 $stack->down();
 ```
 
-Health: `Health::checks([StacksCheck::new()])` with spatie/laravel-health. It fails a stack that is down, and one whose container runs without the ports its compose file publishes (a start whose bind failed, then a hand `docker start`). A restart may not bring those ports back; recreate it with `compose:down {stack}`, then `compose:redeploy {stack}`. Events: `StackRedeployingEvent`, `StackSkippedEvent`, `StackRedeployedEvent`, `StackRedeployFailedEvent` (`step` is `compose`, `env`, `build`, or `up`; `reason()` has the message).
+Health: `Health::checks([StacksCheck::new()])` with spatie/laravel-health. It fails a stack that is down, and one whose container runs without the ports its compose file publishes (a start whose bind failed, then a hand `docker start`). It warns on an `unhealthy` healthcheck, and on a `starting` one only when the container is more than five minutes old (`->startingGraceSeconds()`), so a redeploy doesn't alert but a crash loop does. A restart may not bring those ports back; recreate it with `compose:down {stack}`, then `compose:redeploy {stack}`. Events: `StackRedeployingEvent`, `StackSkippedEvent`, `StackRedeployedEvent`, `StackRedeployFailedEvent` (`step` is `compose`, `env`, `build`, or `up`; `reason()` has the message).
 
 ## Testing
 

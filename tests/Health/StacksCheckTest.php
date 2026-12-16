@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Process;
 use Mozex\Compose\Facades\Compose;
 use Mozex\Compose\Health\StacksCheck;
@@ -12,9 +13,18 @@ beforeEach(function (): void {
     config()->set('compose.discover', []);
 });
 
-function containerRow(string $state, string $health = '', int $exitCode = 0): string
+/**
+ * @param  int|null  $age  Seconds since the container was created, printed the way compose prints it; null prints none
+ */
+function containerRow(string $state, string $health = '', int $exitCode = 0, ?int $age = null): string
 {
-    return json_encode(['Name' => 'c', 'Service' => 's', 'State' => $state, 'Health' => $health, 'Status' => $state, 'ExitCode' => $exitCode, 'Publishers' => []], JSON_THROW_ON_ERROR);
+    $row = ['Name' => 'c', 'Service' => 's', 'State' => $state, 'Health' => $health, 'Status' => $state, 'ExitCode' => $exitCode, 'Publishers' => []];
+
+    if ($age !== null) {
+        $row['CreatedAt'] = Carbon::now()->subSeconds($age)->setTimezone('Asia/Kolkata')->format('Y-m-d H:i:s O T');
+    }
+
+    return json_encode($row, JSON_THROW_ON_ERROR);
 }
 
 it('passes when every enabled stack runs and reports each one in the meta', function (): void {
@@ -43,15 +53,49 @@ it('fails when an enabled stack is down or was never created', function (): void
         ->and($result->meta)->toBe(['gone' => 'not created', 'dead' => 'down', 'fine' => 'healthy']);
 });
 
-it('warns when a stack runs but its healthcheck is not green', function (): void {
-    Process::fake(['*' => Process::result(containerRow('running', 'starting'))]);
-    Compose::register(fakeStack(['name' => 'slow']));
+it('warns when a stack runs but its healthcheck reports unhealthy', function (): void {
+    Process::fake([
+        '*--project-name*sick*' => Process::result(containerRow('running', 'unhealthy')),
+        '*' => Process::result(containerRow('running', 'starting', age: 30)),
+    ]);
+    Compose::register(fakeStack(['name' => 'sick']))->register(fakeStack(['name' => 'slow']));
 
     $result = StacksCheck::new()->run();
 
     expect($result->status)->toBe(Status::warning())
-        ->and($result->getNotificationMessage())->toBe('Stacks unhealthy: slow.')
-        ->and($result->meta)->toBe(['slow' => 'unhealthy']);
+        ->and($result->getNotificationMessage())->toBe('Stacks unhealthy: sick.')
+        ->and($result->meta)->toBe(['sick' => 'unhealthy', 'slow' => 'starting']);
+});
+
+it('passes a healthcheck still starting on a container a redeploy just created', function (): void {
+    Carbon::setTestNow('2026-12-16 10:00:00');
+    Process::fake(['*' => Process::result(containerRow('running', 'starting', age: 300))]);
+    Compose::register(fakeStack(['name' => 'slow']));
+
+    $result = StacksCheck::new()->run();
+
+    expect($result->status)->toBe(Status::ok())
+        ->and($result->getNotificationMessage())->toBe('Every enabled stack is running.')
+        ->and($result->meta)->toBe(['slow' => 'starting']);
+});
+
+it('warns on a healthcheck still starting once its container is past the grace', function (): void {
+    Carbon::setTestNow('2026-12-16 10:00:00');
+    Process::fake([
+        // A crash loop: every restart resets the health to starting, on the same old container.
+        '*--project-name*looping*' => Process::result(containerRow('running', 'starting', age: 301)),
+        '*--project-name*tight*' => Process::result(containerRow('running', 'starting', age: 61)),
+        // No creation time to judge by: starting warns, as it always did.
+        '*' => Process::result(containerRow('running', 'starting')),
+    ]);
+    Compose::register(fakeStack(['name' => 'looping']))->register(fakeStack(['name' => 'tight']))->register(fakeStack(['name' => 'unknown']));
+
+    $result = StacksCheck::new()->run();
+
+    expect($result->status)->toBe(Status::warning())
+        ->and($result->getNotificationMessage())->toBe('Stacks unhealthy: looping, unknown.')
+        ->and($result->meta)->toBe(['looping' => 'unhealthy', 'tight' => 'starting', 'unknown' => 'unhealthy'])
+        ->and(StacksCheck::new()->startingGraceSeconds(60)->run()->meta)->toBe(['looping' => 'unhealthy', 'tight' => 'unhealthy', 'unknown' => 'unhealthy']);
 });
 
 it('fails when a stack runs without the ports its compose file publishes', function (): void {
